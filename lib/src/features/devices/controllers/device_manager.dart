@@ -1948,6 +1948,13 @@ class LocalDeviceManager extends DeviceManager {
 
   void _onDeviceEvent(DeviceEvent event) {
     if (event.deviceId != state.currentDevice?.addr) {
+      // Interconnect routing is plugin-owned and address-addressed, so pooled
+      // devices must keep relaying their messages instead of being gated on
+      // the current selection.
+      if (event is InterconnectMessage) {
+        emitInterconnectMessage(event);
+        return;
+      }
       if (event is TransportDisconnected &&
           (_pooledConnections.containsKey(event.deviceId) ||
               _pooledEntities.containsKey(event.deviceId))) {

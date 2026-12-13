@@ -50,14 +50,30 @@ extension PluginDeviceOperations on DeviceManager {
     }
   }
 
-  Future<void> syncPluginInterconnect(String addr, AppInfo app) async {
+  Future<void> syncPluginInterconnect(
+    String addr,
+    String package, {
+    AppInfo? app,
+  }) async {
     final system = _pluginEntity(addr).system<XiaomiThirdpartyAppSystem>();
     if (system == null) {
       throw UnsupportedError('Interconnect requires a Xiaomi device');
     }
+    // A null app (package is not an installed quick app — a native ELF
+    // loaded by a watchface, for instance) must still open the session:
+    // fall back to the session fingerprint, then empty. Mirrors
+    // sendPhoneMessage, so receive works for the same packages that can
+    // already send.
+    if (app == null) {
+      await system.syncStatusForPackage(
+        package,
+        pb_thirdparty.PhoneAppStatus_Status.CONNECTED,
+      );
+      return;
+    }
     await system.syncStatus(
       ThirdpartyAppInfo(
-        packageName: app.packageName,
+        packageName: package,
         fingerprint: Uint8List.fromList(app.fingerprint),
       ),
       pb_thirdparty.PhoneAppStatus_Status.CONNECTED,

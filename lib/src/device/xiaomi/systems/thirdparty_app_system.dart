@@ -58,6 +58,28 @@ class XiaomiThirdpartyAppSystem extends XiaomiPbSystem {
     await component.sendPbPacket(_buildThirdpartyAppUninstall(app));
   }
 
+  /// Session sync for a package we may not have an installed AppInfo for.
+  /// Falls back the same way [sendPhoneMessage] does: known session
+  /// fingerprint, then an empty one. Without this a package that is not a
+  /// quick app (native ELF loaded from a watchface, for example) can never
+  /// reach PhoneAppStatus.CONNECTED, and the watch refuses to send 0x83.
+  Future<void> syncStatusForPackage(
+    String packageName,
+    pb_thirdparty.PhoneAppStatus_Status status,
+  ) async {
+    final resolved =
+        _connectedApps[packageName] ??
+        ThirdpartyAppInfo(packageName: packageName, fingerprint: Uint8List(0));
+    _log.info(
+      '[${entity.id}] syncing interconnect status for $packageName '
+      '(${status.name}, fingerprint=${resolved.fingerprint.length} bytes, '
+      'source=${_connectedApps.containsKey(packageName) ? 'session' : 'empty'})',
+    );
+    await component.sendPbPacket(
+      _buildThirdpartyAppSyncStatus(_toBasicInfo(resolved), status),
+    );
+  }
+
   Future<void> syncStatus(
     ThirdpartyAppInfo app,
     pb_thirdparty.PhoneAppStatus_Status status,

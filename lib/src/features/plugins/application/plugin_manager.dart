@@ -889,6 +889,22 @@ class PluginManager {
     Uint8List bytes,
   ) {
     final payload = utf8.decode(bytes, allowMalformed: true);
+    // #region agent log
+    _agentLog(
+      'F',
+      'plugin_manager.dart:_queueInterconnectDispatch',
+      'rx',
+      {
+        'bytes': bytes.length,
+        'package': packageName,
+        'addr': addr,
+        'observers': _sessions.values
+            .where((session) => session.observeInterconnect)
+            .length,
+      },
+    );
+    // #endregion
+    var matched = false;
     for (final entry in _sessions.entries.toList()) {
       if (entry.value.observeInterconnect) {
         _deliverEvent(
@@ -902,6 +918,7 @@ class PluginManager {
         );
       }
       if (_matchesInterconnect(entry.value, addr, packageName)) {
+        matched = true;
         _deliverInterconnect(
           entry.key,
           entry.value,
@@ -911,22 +928,38 @@ class PluginManager {
         );
       }
     }
-    if (!_sessions.values.any(
-      (session) => _matchesInterconnect(session, addr, packageName),
-    )) {
-      _pendingInterconnect.removeWhere(
-        (message) =>
-            DateTime.now().difference(message.received) >=
-            const Duration(seconds: 15),
-      );
-      if (_pendingInterconnect.length >= 64) _pendingInterconnect.removeFirst();
-      _pendingInterconnect.add((
-        addr: addr,
-        package: packageName,
-        payload: payload,
-        received: DateTime.now(),
-      ));
+    // Lenient fallback for QAIC relays: the wire message may omit its
+    // package or carry an address the registration did not anticipate. Any
+    // session that registered for interconnect receive still gets it, so an
+    // unmatched message reaches the relay instead of the replay queue.
+    var delivered = false;
+    if (!matched) {
+      for (final entry in _sessions.entries.toList()) {
+        if (entry.value.interconnect.isEmpty) continue;
+        _deliverInterconnect(
+          entry.key,
+          entry.value,
+          addr,
+          packageName,
+          payload,
+          strict: false,
+        );
+        delivered = true;
+      }
     }
+    if (delivered) return;
+    _pendingInterconnect.removeWhere(
+      (message) =>
+          DateTime.now().difference(message.received) >=
+          const Duration(seconds: 15),
+    );
+    if (_pendingInterconnect.length >= 64) _pendingInterconnect.removeFirst();
+    _pendingInterconnect.add((
+      addr: addr,
+      package: packageName,
+      payload: payload,
+      received: DateTime.now(),
+    ));
   }
 
   void _deliverEvent(String id, String type, String payload) {

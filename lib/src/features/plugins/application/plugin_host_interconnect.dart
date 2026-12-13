@@ -64,14 +64,15 @@ extension _PluginInterconnect on PluginManager {
     _PluginSession session,
     String addr,
     String package,
-    String payload,
-  ) {
+    String payload, {
+    bool strict = true,
+  }) {
     final runtime = _runtimes[id];
     if (runtime == null) return;
     session.interconnectDelivery = session.interconnectDelivery
         .then((_) async {
           if (!identical(_sessions[id], session) ||
-              !_matchesInterconnect(session, addr, package)) {
+              (strict && !_matchesInterconnect(session, addr, package))) {
             return;
           }
           await _withActivity(
@@ -95,7 +96,6 @@ extension _PluginInterconnect on PluginManager {
     String package,
   ) {
     final key = (_pluginAddress(addr), package);
-    final revision = _deviceRevisions[key.$1] ?? 0;
     final now = DateTime.now();
     session.interconnectSync.removeWhere(
       (_, time) => now.difference(time) >= const Duration(seconds: 3),
@@ -104,13 +104,30 @@ extension _PluginInterconnect on PluginManager {
     session.interconnectSync[key] = now;
     unawaited(() async {
       try {
-        final app = session.apps[key] ?? await _findApp(session, addr, package);
-        if (!identical(_sessions[id], session) ||
-            !_matchesInterconnect(session, addr, package) ||
-            (_deviceRevisions[key.$1] ?? 0) != revision) {
+        // The installed quick app list is only a preference: a package that
+        // is not listed (a native ELF started by a watchface) still has to
+        // get PhoneAppStatus.CONNECTED, otherwise the watch never leaves
+        // miwear state 1 and every 0x83 send is refused with 1006.
+        AppInfo? app = session.apps[key];
+        if (app == null) {
+          try {
+            app = await _findApp(session, addr, package);
+          } catch (error) {
+            PluginManager._log.fine(
+              'Interconnect app metadata unavailable for $package',
+              error,
+            );
+          }
+        }
+        if (!identical(_sessions[id], session)) {
           return;
         }
-        await deviceManager.syncPluginInterconnect(addr, app);
+        if (app != null) session.apps[key] = app;
+        await deviceManager.syncPluginInterconnect(
+          addr,
+          package,
+          app: app,
+        );
       } catch (error) {
         PluginManager._log.fine('Interconnect status sync unavailable', error);
       }

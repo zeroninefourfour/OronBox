@@ -202,6 +202,10 @@ extension _JsHost on PluginManager {
         await _installJsFile(id, session, args);
         return null;
       case 'interconnect.send':
+        // Registering the pair is what actually opens the phone-side
+        // session (syncPluginInterconnect -> PhoneAppStatus CONNECTED) for
+        // the JS runtime; interconnect.observe alone carries no package.
+        _registerInterconnect(id, session, _deviceAddress(text(2)), text(0));
         return _executeHostCall(plugin, 'interconnect.send-qaic-message', [
           _deviceAddress(text(2)),
           text(0),
