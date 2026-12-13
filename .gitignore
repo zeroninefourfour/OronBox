@@ -151,3 +151,6 @@ tmp/
 docs/
 
 /pubspec_overrides.yaml
+
+# Agent cross-session memory (local only, never versioned)
+.memory/
